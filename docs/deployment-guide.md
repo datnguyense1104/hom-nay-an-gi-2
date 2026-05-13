@@ -1,8 +1,101 @@
 # Deployment Guide
 
-**Version:** 1.0  
-**Last Updated:** April 2025  
-**Target:** Vercel / Netlify / Static Hosting
+**Version:** 1.2  
+**Last Updated:** May 2026  
+**Target:** VPS (72.62.64.175) via SSH + nginx + Cloudflare Tunnel
+
+---
+
+## Active Deployment
+
+**Platform:** Self-hosted VPS  
+**URL:** https://tdatnguyen.id.vn  
+**Server:** Ubuntu, nginx serving `dist/` from `/var/www/hom-nay-an-gi`  
+**Proxy:** Cloudflare Tunnel (zero-trust, no exposed ports)  
+**Auto-deploy:** GitHub Actions on push to `main`
+
+---
+
+## Cloudflare Tunnel
+
+Traffic flows: `Browser → Cloudflare → cloudflared (Docker) → nginx:80`
+
+### Container (running on VPS)
+```bash
+docker run -d --name cloudflared --restart=always --network host \
+  cloudflare/cloudflared:latest tunnel --no-autoupdate run --token <TOKEN>
+```
+
+- `--network host` is required so `localhost` inside the container resolves to the VPS host
+- Container auto-starts on reboot via `--restart=always`
+
+### Re-create connector (if token changes)
+```bash
+docker rm -f cloudflared
+docker run -d --name cloudflared --restart=always --network host \
+  cloudflare/cloudflared:latest tunnel --no-autoupdate run --token <NEW_TOKEN>
+```
+
+Get a new token from: **Cloudflare Zero Trust → Networks → Tunnels → your tunnel → Configure**
+
+### Tunnel service config
+- **Hostname:** `tdatnguyen.id.vn`
+- **Service:** `http://localhost:80`
+- **Path:** `*`
+
+### DNS record
+- Type: `CNAME`, Name: `tdatnguyen.id.vn`, proxied via Cloudflare
+- Do **not** add an A record for the same hostname (conflicts with CNAME)
+
+---
+
+## Auto-deploy (GitHub Actions)
+
+Push to `main` → GitHub Actions builds → uploads `dist/` to VPS → reloads nginx.
+
+### Workflow: `.github/workflows/deploy.yml`
+1. `npm ci` — install deps
+2. `npm run build` — bake `GEMINI_API_KEY` into bundle
+3. `appleboy/scp-action` — upload `dist/` to `/var/www/hom-nay-an-gi`
+4. `appleboy/ssh-action` — run `nginx -s reload`
+
+### Required GitHub Secrets
+Go to **repo → Settings → Secrets and variables → Actions → New repository secret**:
+
+| Secret | Value |
+|--------|-------|
+| `SSH_HOST` | `72.62.64.175` |
+| `SSH_USER` | `root` |
+| `SSH_PASSWORD` | (VPS root password from `.env.deploy`) |
+| `GEMINI_API_KEY` | Gemini API key (baked into build) |
+| `VITE_GOOGLE_CLIENT_ID` | Google OAuth client ID (optional) |
+
+---
+
+## Manual Deploy
+
+```bash
+# Ensure .env or .env.local has GEMINI_API_KEY set
+npm run deploy
+```
+
+The script will:
+1. Run `npm run build` (bakes `GEMINI_API_KEY` into the bundle)
+2. SSH into the VPS, configure nginx if needed
+3. Upload `dist/` to `/var/www/hom-nay-an-gi/`
+4. Reload nginx
+
+### Files
+- `scripts/deploy.mjs` — deploy script (SSH via `node-ssh`)
+- `.env.deploy` — VPS SSH credentials (gitignored, never commit)
+- `.env` / `.env.local` — API keys for build (gitignored, never commit)
+
+### Rollback
+Re-checkout the previous commit, then re-run `npm run deploy`.
+
+---
+
+## Legacy Options: Vercel / Netlify / Static Hosting
 
 ---
 
