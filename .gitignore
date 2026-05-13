@@ -1,0 +1,23 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+.claude/
+.opencode
+
+# AI tool outputs (auto-generated, not source)
+repomix-output.xml
+AGENTS.md
+release-manifest.json
+plans/
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/
